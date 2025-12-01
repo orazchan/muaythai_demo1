@@ -1,0 +1,129 @@
+// LED pins (RGB)
+int ledPins[] = {10, 11, 12}; 
+
+// Button pins: MAIN, RED, BLUE, GREEN, YELLOW
+int buttonPins[] = {2, 3, 4, 5, 6};
+int totalButtons = 5;
+
+// Colors (R,G,B)
+int colors[][3] = {
+  {255, 0, 0},      // RED
+  {0, 255, 0},      // BLUE
+  {0, 0, 255},      // GREEN
+  {255, 0, 255},    // YELLOW
+};
+const char* colorNames[] = {"red", "blue", "green", "yellow"};
+
+int totalColors = 4;
+int colorIndex = 0;
+
+unsigned long lastChange = 0;
+unsigned long effectStart = 0;
+
+bool showingCorrect = false;   // đang hiện WHITE
+bool waitingRetry = false;     // đang phạt và chờ bấm đúng lại
+
+void setup() {
+  Serial.begin(9600);
+  
+  for (int i = 0; i < 3; i++)
+    pinMode(ledPins[i], OUTPUT);
+  
+  for (int i = 0; i < totalButtons; i++)
+    pinMode(buttonPins[i], INPUT_PULLUP);
+
+  randomSeed(analogRead(A0));
+
+  pickRandomColor();
+}
+
+// -------- MAIN LOOP --------
+void loop() {
+  unsigned long now = millis();
+
+  // Nếu đang show WHITE sau khi đúng combo
+  if (showingCorrect && now - effectStart >= 1000) {
+    showingCorrect = false;
+    pickRandomColor();
+  }
+
+  // Nếu đang phạt người chơi → không đổi màu random nữa
+  if (!showingCorrect && !waitingRetry) {
+    if (now - lastChange >= 5000) {
+      pickRandomColor();
+    }
+  }
+
+  // Đọc nút
+  bool pressed[5];
+  for (int i = 0; i < totalButtons; i++)
+    pressed[i] = (digitalRead(buttonPins[i]) == LOW);
+
+  // Xử lý nút MAIN
+  if (pressed[0]) {
+    for (int i = 1; i < totalButtons; i++) {
+      if (pressed[i]) {
+
+        // Nếu đang phạt, chỉ khi bấm đúng mới thoát
+        if (waitingRetry) {
+          if (i - 1 == colorIndex)
+            triggerCorrect();
+          return;
+        }
+
+        // Combo đúng
+        if (i - 1 == colorIndex) {
+          triggerCorrect();
+        } 
+        else {
+          triggerWrong();
+        }
+        return;
+      }
+    }
+  }
+}
+
+// -------- HÀM XỬ LÝ --------
+
+// Khi bấm đúng combo
+void triggerCorrect() {
+  Serial.println("Correct → WHITE");
+
+  showingCorrect = true;
+  waitingRetry = false;
+  effectStart = millis();
+
+  setLEDColor(255, 255, 255);  // WHITE
+}
+
+// Khi bấm sai combo
+void triggerWrong() {
+  Serial.println("Wrong → BLACK");
+
+  waitingRetry = true;
+  showingCorrect = false;
+
+  setLEDColor(0, 0, 0);  // BLACK
+}
+
+// Chọn màu mới random
+void pickRandomColor() {
+  int newColor;
+  do {
+    newColor = random(0, totalColors);
+  } while (newColor == colorIndex);
+
+  colorIndex = newColor;
+  lastChange = millis();
+  
+  Serial.println(colorNames[colorIndex]);
+  setLEDColor(colors[colorIndex][0], colors[colorIndex][1], colors[colorIndex][2]);
+}
+
+// Set màu RGB (common-anode)
+void setLEDColor(int r, int g, int b) {
+  analogWrite(ledPins[0], 255 - r);
+  analogWrite(ledPins[1], 255 - g);
+  analogWrite(ledPins[2], 255 - b);
+}
