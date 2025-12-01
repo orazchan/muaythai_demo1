@@ -1,0 +1,143 @@
+// ======= PIN SETUP =======
+const int pinR = 9;
+const int pinG = 10;
+const int pinB = 11;
+
+const int buttonR = 2;
+const int buttonG = 3;
+const int buttonB = 4;
+
+// ======= GAME PARAM =======
+const int totalEnemies = 4;
+const int hitsToKill = 3;
+
+int currentEnemy = 1;
+int hitCounter = 0;
+
+// ======= COLOR DATA =======
+int colors[3][3] = {
+  {255,   0,   0},   // RED
+  {0,   255,   0},   // GREEN
+  {0,     0, 255}    // BLUE
+};
+
+// combo = sequence of 3 colors
+int combo[3];
+int comboIndex = 0;
+
+// timing
+unsigned long lastActionTime = 0;
+
+// ======= STATE =======
+bool showingWhite = false;
+bool waitingRetryColor = false;
+int retryColor[3];
+
+void setup() {
+  Serial.begin(9600);
+
+  pinMode(pinR, OUTPUT);
+  pinMode(pinG, OUTPUT);
+  pinMode(pinB, OUTPUT);
+
+  pinMode(buttonR, INPUT_PULLUP);
+  pinMode(buttonG, INPUT_PULLUP);
+  pinMode(buttonB, INPUT_PULLUP);
+
+  generateCombo();
+}
+
+// ===== UTILS =====
+void setLED(int r, int g, int b) {
+  analogWrite(pinR, 255 - r);
+  analogWrite(pinG, 255 - g);
+  analogWrite(pinB, 255 - b);
+}
+
+void showRandomColor() {
+  int id = random(0, 3);
+  setLED(colors[id][0], colors[id][1], colors[id][2]);
+}
+
+void generateCombo() {
+  for (int i = 0; i < 3; i++) {
+    combo[i] = random(0, 3);
+  }
+  comboIndex = 0;
+  showRandomColor();
+}
+
+// ===== GAME LOGIC =====
+void loop() {
+  unsigned long now = millis();
+
+  // ---- Player Input ----
+  int pressed = readButton();
+  if (pressed != -1 && !showingWhite) {
+    checkInput(pressed);
+  }
+
+  // ---- Delay white display then return to next color ----
+  if (showingWhite && now - lastActionTime >= 300) {
+    showingWhite = false;
+    comboIndex++;
+    
+    if (comboIndex >= 3) {
+      hitCounter++;
+
+      // Notify Unity
+      Serial.println("HIT");
+
+      if (hitCounter >= hitsToKill) {
+        Serial.println("ENEMY_DOWN");
+        currentEnemy++;
+        hitCounter = 0;
+
+        if (currentEnemy > totalEnemies) {
+          Serial.println("GAME_WIN");
+        }
+      }
+
+      generateCombo();  // new combo after 3 correct hits
+    } 
+    else {
+      showRandomColor();
+    }
+  }
+
+  // ---- Delay when wrong then show retry color ----
+  if (waitingRetryColor && now - lastActionTime >= 300) {
+    waitingRetryColor = false;
+    setLED(retryColor[0], retryColor[1], retryColor[2]);
+  }
+}
+
+// ================= INPUT =================
+int readButton() {
+  if (!digitalRead(buttonR)) return 0;
+  if (!digitalRead(buttonG)) return 1;
+  if (!digitalRead(buttonB)) return 2;
+  return -1;
+}
+
+// ================= LOGIC =================
+void checkInput(int btn) {
+  int target = combo[comboIndex];
+
+  if (btn == target) {
+    // Correct → White
+    setLED(255, 255, 255);
+    showingWhite = true;
+    lastActionTime = millis();
+  } 
+  else {
+    // Wrong → store wrong color → LED off → then show wrong color again
+    retryColor[0] = colors[target][0];
+    retryColor[1] = colors[target][1];
+    retryColor[2] = colors[target][2];
+
+    setLED(0, 0, 0);    // LED OFF
+    waitingRetryColor = true;
+    lastActionTime = millis();
+  }
+}
